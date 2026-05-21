@@ -2,9 +2,11 @@
 
 # Program Specification
 
-## Input: Snippet of Java code with testcases, time to run semantic checking
+## Input
+Snippet of Java code with testcases, time to run semantic checking
 
-## Output: Refactored snippet of Java code which is semantically equivalent to the input snippet and is more comprehensible than the input snippet.
+## Output
+Refactored snippet of Java code which is semantically equivalent to the input snippet and is more comprehensible than the input snippet.
 
 ## Description: 
 
