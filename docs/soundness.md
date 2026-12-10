@@ -22,7 +22,8 @@ the input into lines (JLS 3.3, then 3.4), so an escape for a carriage return com
 character after it. `\u000d` followed by a raw `\r` is two line terminators, while `\u000d`
 followed by a raw `\n` is one (CR LF). Inside a text block this changes the string's value, but
 replacing raw terminators would make the two texts equal. The corpus case
-`non-equivalent/unicode-cr-escape-before-line-terminator` shows this with a witness.
+`src/test/resources/regression/unicode-cr-escape-before-line-terminator` shows this with a witness
+(`UnicodeEscapeRegressionTest`).
 
 Without a backslash followed by `u`, the text has no Unicode escapes, so every line terminator in
 the translated input is a raw one. JLS 3.4 treats the three raw terminators identically. They

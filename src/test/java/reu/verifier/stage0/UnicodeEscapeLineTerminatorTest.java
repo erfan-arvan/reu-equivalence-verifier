@@ -15,8 +15,7 @@ import reu.verifier.api.VerificationRequest;
 /**
  * Line terminators are normalized only when no text contains <code>&#92;u</code>: an escaped
  * carriage return combines with the raw terminator after it. The behavior difference itself is
- * shown by the corpus case {@code non-equivalent/unicode-cr-escape-before-line-terminator}, whose
- * witness runs both programs.
+ * shown by {@link UnicodeEscapeRegressionTest}, which compiles and runs both programs.
  */
 class UnicodeEscapeLineTerminatorTest {
 

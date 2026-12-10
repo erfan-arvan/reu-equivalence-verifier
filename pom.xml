@@ -25,8 +25,8 @@
     <slf4j.version>2.0.18</slf4j.version>
 
     <checkerframework.version>4.5.0</checkerframework.version>
-    <!-- Newest google-java-format that still runs on JDK 17 (1.36+ needs JDK 21). -->
-    <google-java-format.version>1.35.0</google-java-format.version>
+    <!-- Spotless runs google-java-format only up to 1.28.0 on JDK 17; CI builds on JDK 17. -->
+    <google-java-format.version>1.28.0</google-java-format.version>
 
     <junit.version>5.14.5</junit.version>
     <assertj.version>3.27.7</assertj.version>

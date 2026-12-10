@@ -41,7 +41,7 @@ As a submodule of the pipeline, build the jar once inside `modules/verification_
 
 ### Static checks (run by every build)
 
-- **Formatting:** Spotless with google-java-format 1.35.0 on `src/main/java` and `src/test/java`.
+- **Formatting:** Spotless with google-java-format 1.28.0 (the newest Spotless allows on JDK 17) on `src/main/java` and `src/test/java`.
   `./mvnw compile` fails on a violation without changing files; fix with `./mvnw spotless:apply`.
   Corpus fixtures under `src/test/resources` are never formatted.
 - **Checker Framework 4.5.0** on `src/main/java`: Nullness, Index, Resource Leak and Optional
