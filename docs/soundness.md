@@ -13,10 +13,25 @@ acceptances are not.
 
 ## Stage 0: exact text
 
-P and Q are proved equivalent if their source texts are identical after replacing `\r\n` and `\r`
-with `\n`. JLS 3.4 treats the three line terminators identically. They cannot occur inside string
-or character literals, and text blocks normalize them to `\n` (JLS 3.10.6). So identical
-normalized text means identical programs.
+P and Q are proved equivalent if their source texts are identical character for character, or if
+neither text contains a backslash followed by `u` and the texts are identical after replacing
+`\r\n` and `\r` with `\n`.
+
+The second rule needs the restriction. The compiler translates Unicode escapes before it splits
+the input into lines (JLS 3.3, then 3.4), so an escape for a carriage return combines with the raw
+character after it. `\u000d` followed by a raw `\r` is two line terminators, while `\u000d`
+followed by a raw `\n` is one (CR LF). Inside a text block this changes the string's value, but
+replacing raw terminators would make the two texts equal. The corpus case
+`non-equivalent/unicode-cr-escape-before-line-terminator` shows this with a witness.
+
+Without a backslash followed by `u`, the text has no Unicode escapes, so every line terminator in
+the translated input is a raw one. JLS 3.4 treats the three raw terminators identically. They
+cannot occur inside string or character literals, and text blocks normalize them to `\n`
+(JLS 3.10.6). So identical normalized text means identical programs. Checking for any `\u`,
+rather than for real escapes of a carriage return, rejects more than necessary but needs no lexer.
+
+Empty and whitespace-only inputs are rejected by the runner before Stage 0 runs (`INPUT_ERROR`).
+They are not unsound to accept, but a blank file in the pipeline means an earlier step failed.
 
 ## Stage 1: alpha-renaming
 

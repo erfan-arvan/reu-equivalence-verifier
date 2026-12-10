@@ -25,6 +25,10 @@ import reu.verifier.api.VerificationRequest;
  * Runs stages in {@link Stage#order()} under one shared {@link Deadline} and stops at the first
  * proof.
  *
+ * <p>Before any stage runs, the runner rejects an empty or whitespace-only source with {@link
+ * ReasonCode#INPUT_ERROR}. Two blank files are trivially the same program, but in a refactoring
+ * pipeline a blank file means an earlier step failed, and {@code EQUIVALENT} would hide that.
+ *
  * <p>The runner is fail-closed: a stage that throws, returns {@code null}, or outlives the deadline
  * yields an inconclusive attempt, never a missing or positive result. Each stage runs on its own
  * daemon thread so that a stage which ignores interruption cannot hold the run past the deadline.
@@ -32,6 +36,9 @@ import reu.verifier.api.VerificationRequest;
 public final class StageRunner {
 
   private static final int MAX_DETAIL_LENGTH = 300;
+
+  /** The attempt id used when the runner itself stops a run before any stage. */
+  public static final String RUNNER_ID = "runner";
 
   private final List<Stage> stages;
 
@@ -77,6 +84,12 @@ public final class StageRunner {
   public VerificationReport run(VerificationRequest request, Deadline deadline) {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(deadline, "deadline");
+    String blank = blankInput(request);
+    if (blank != null) {
+      return VerificationReport.inconclusive(
+          new Attempt(
+              RUNNER_ID, StageResult.inconclusive(ReasonCode.INPUT_ERROR, blank), Duration.ZERO));
+    }
     List<Attempt> attempts = new ArrayList<>();
     for (Stage stage : stages) {
       if (deadline.isExpired()) {
@@ -94,6 +107,21 @@ public final class StageRunner {
       }
     }
     return VerificationReport.from(attempts);
+  }
+
+  private static @Nullable String blankInput(VerificationRequest request) {
+    boolean original = request.originalSource().isBlank();
+    boolean refactored = request.refactoredSource().isBlank();
+    if (original && refactored) {
+      return "both sources are empty or whitespace only";
+    }
+    if (original) {
+      return "the original source is empty or whitespace only";
+    }
+    if (refactored) {
+      return "the refactored source is empty or whitespace only";
+    }
+    return null;
   }
 
   private static Attempt runOne(Stage stage, VerificationRequest request, Deadline deadline) {

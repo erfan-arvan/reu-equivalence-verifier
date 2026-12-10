@@ -1,0 +1,2 @@
+# Corpus fixtures are byte-exact: some differ only in line terminators or whitespace.
+src/test/resources/corpus/** -text

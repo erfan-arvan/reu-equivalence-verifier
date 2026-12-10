@@ -76,7 +76,9 @@ public final class Main {
   private static VerificationReport failure(ReasonCode reason, @Nullable String detail) {
     return VerificationReport.inconclusive(
         new Attempt(
-            "runner", StageResult.inconclusive(reason, String.valueOf(detail)), Duration.ZERO));
+            StageRunner.RUNNER_ID,
+            StageResult.inconclusive(reason, String.valueOf(detail)),
+            Duration.ZERO));
   }
 
   record Arguments(Path original, Path refactored, long timeoutMs) {

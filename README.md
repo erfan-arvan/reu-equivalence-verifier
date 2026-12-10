@@ -52,7 +52,7 @@ As a submodule of the pipeline, build the jar once inside `modules/verification_
 
 | Order | Stage | Proves | Needs |
 |---|---|---|---|
-| 0 | `stage0/exact-text` | Source texts identical (line terminators normalized) | text only |
+| 0 | `stage0/exact-text` | Source texts identical (line terminators normalized when no `\u` escape is present) | text only |
 | 10 | `stage1/alpha-renaming` | Equal up to formatting, comments, and consistent renaming of parameters and local variables | Spoon, loaded only when the stage runs |
 
 Planned: further stage-1 rules, stage 2 (bounded checking, e.g. JBMC), stage 3 (full verification).
@@ -70,7 +70,7 @@ main.py ──► java -jar reu-verifier.jar ──► StageRunner ──► Sta
   with a `ReasonCode`), `Deadline`.
 - `reu.verifier.runner.StageRunner`: runs stages by `order()` under one deadline, stops at the
   first proof. A stage that throws, returns null or overruns the deadline yields an inconclusive
-  attempt.
+  attempt. An empty or whitespace-only input is rejected with `INPUT_ERROR` before any stage runs.
 - `reu.verifier.cli`: command-line entry point and the JSON report (`schemaVersion` 1).
 
 ### Adding a stage
