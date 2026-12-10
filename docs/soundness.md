@@ -75,6 +75,57 @@ because a field read and a variable read are different node types.
   unresolved names are kept as written in both programs and must still match.
 - A bare method is wrapped in a synthetic class, and is never compared with a full class.
 
+## Stage 1: Inline Temp
+
+The stage normalizes each program on its own by inlining temporaries, then compares the results
+with the same comparator and second opinion as alpha-renaming. If N(P) = N(Q), then
+P ≡ N(P) = N(Q) ≡ Q. Normalizing both programs covers both directions: a temporary in P proves
+Inline Temp, one in Q proves Extract Variable. The stage claims a proof only if it inlined at least
+one temporary. Each step rewrites `int x = e; U[x];` to `U[e];` and is taken only under the
+conditions below (`InlineTemp`).
+
+**Proved model.** Each step is an instance of `M-main`, case `W2`, of the KeY/REFINITY Inline Temp
+package (`key-refinity-reproduction/2-inline-temp/inline-temp-v2-U-context`), with `S` empty:
+`x = e; Mid; h = x; Upost;` becomes `Mid; h = e; Upost;`. KeY closed `M-main` and `W2`. How each
+condition of the model is established:
+
+| Model condition | How the stage establishes it |
+|---|---|
+| Nothing runs between the definition and the use except `Mid` | The use is in the statement right after the declaration, in the same block; neither statement is labelled. |
+| `Mid` completes normally and writes no location (case `W2`, so `e` may throw) | `Mid` is the code evaluated before the hole in that statement. It may contain only literals, `this`, type names, and reads of locals and parameters (with `-`, `+`, `~`, `!`). Where a read's value is used as an operand or argument it must be of primitive type, so no unboxing can throw. None of these can throw, write or call. |
+| `e` writes nothing that `Mid` reads; `Mid` writes nothing (so nothing `e` reads, and no common location) | `Mid` reads no fields or array elements. Its local reads must not be of a variable that `e` assigns or increments; an assignment in `e` whose target cannot be resolved stops the step. Lambdas and local or anonymous classes are excluded, so calls in `e` cannot assign locals. |
+| The hole is evaluated exactly once, after `Mid`, and `Upost` is the rest | The path from the hole to its statement passes only through positions Java evaluates unconditionally, left to right (JLS 15.7): operands of binary operators other than the right of `&&` and `\|\|`; unary operands; the condition of `?:`; a call's target and arguments; an array index; the right-hand side of an assignment (whose left-hand side evaluates only `Mid` code; for `op=`, only a primitive local); a `return`, local initializer or `if` condition. Loops, `?:` branches, `switch`, `assert`, and instance and array creation are excluded; `new C(...)` initializes `C` before its arguments (corpus case `inline-temp-class-initialization-order`). |
+| `x` is not read or written by `e`, `Mid` or `Upost`, and is dead afterwards | `x` has exactly one reference in its block, a read, and it is the hole. A same-named reference that cannot be resolved stops the step. |
+| `h` is fresh | `h` is the hole's value, not a source variable. |
+
+**Conditions outside the model.** The model treats `e` as an abstract `int` expression. At the
+source level:
+
+- *No conversion is added or removed.* `x` is declared `int` (not `var`) and `e` certainly has
+  type `int`. Spoon's own type is not used for this, because in noclasspath mode it is guessed
+  from the context (`int t = unknown();` reports `int`, though the method may return `Integer`).
+  `CertainTypes` answers only for primitive literals, explicitly typed primitive locals and
+  parameters, primitive fields and fixed-arity, non-generic methods declared in the class that
+  contains the access (called through `this` with parameter types exactly the certain argument
+  types, so they win overload resolution against any unseen overload), and operators over these.
+  With identical types, overload resolution, boxing and string conversion at the use are
+  unchanged. Overflow is irrelevant, since the step introduces no arithmetic.
+- *Constant folding is unchanged.* Either `x` is `final` (then `x` is a constant variable exactly
+  when `e` is a constant expression), or `e` contains something that is never constant: a call,
+  an assignment, an increment, an array access, a creation, or a read of a non-final variable.
+  Otherwise inlining `int t = 1;` into `("a" + t) == "a1"` would make it a compile-time constant
+  and change the result (corpus case `inline-temp-string-constant-folding`).
+- *Names keep their meaning.* `e` moves into the next statement of the same block, where every
+  name means the same unless the statement declares it. If the statement is a local declaration,
+  `e` must not mention its name.
+- *External calls are unchanged.* The model compares results, exceptions and final state. Our
+  observation model also observes external calls: `Mid` makes no calls and `e` runs exactly once
+  in both programs, so the sequence of calls is the same.
+
+The step is not used for types other than `int` (the model's type), for conditional uses (the
+conditional-hole models are open), or for temporaries whose single use is not in the next
+statement (the `S` part of the model, which needs effect analysis of arbitrary statements).
+
 ## Trusted base
 
 - The JDT compiler embedded in Spoon (parsing and name resolution).

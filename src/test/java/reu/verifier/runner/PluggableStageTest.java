@@ -12,6 +12,7 @@ import reu.verifier.api.Deadline;
 import reu.verifier.api.VerificationRequest;
 import reu.verifier.stage0.ExactTextStage;
 import reu.verifier.stage1.AlphaRenamingStage;
+import reu.verifier.stage1.InlineTempStage;
 import reu.verifier.testsupport.FakeStage2;
 import reu.verifier.testsupport.ServiceRegistration;
 
@@ -36,7 +37,8 @@ class PluggableStageTest {
     try (URLClassLoader loader =
         ServiceRegistration.loaderWithExtraStages(dir, List.of(FakeStage2.class))) {
       assertThat(StageRunner.discover(loader).stageIds())
-          .containsExactly(ExactTextStage.ID, AlphaRenamingStage.ID, FakeStage2.ID);
+          .containsExactly(
+              ExactTextStage.ID, AlphaRenamingStage.ID, InlineTempStage.ID, FakeStage2.ID);
     }
   }
 
@@ -54,6 +56,7 @@ class PluggableStageTest {
           .containsExactly(
               org.assertj.core.groups.Tuple.tuple(ExactTextStage.ID, "NO_MATCH"),
               org.assertj.core.groups.Tuple.tuple(AlphaRenamingStage.ID, "NO_MATCH"),
+              org.assertj.core.groups.Tuple.tuple(InlineTempStage.ID, "NO_MATCH"),
               org.assertj.core.groups.Tuple.tuple(FakeStage2.ID, "PROVED"));
     }
   }

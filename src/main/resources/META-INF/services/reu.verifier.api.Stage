@@ -1,2 +1,3 @@
 reu.verifier.stage0.ExactTextStage
 reu.verifier.stage1.AlphaRenamingStage
+reu.verifier.stage1.InlineTempStage

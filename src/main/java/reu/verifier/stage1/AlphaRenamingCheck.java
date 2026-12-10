@@ -99,7 +99,8 @@ final class AlphaRenamingCheck {
             + " parameter/local variable declaration(s)");
   }
 
-  private static boolean spoonEqualsAgrees(CtCompilationUnit left, CtCompilationUnit right) {
+  /** Spoon's own structural equality, used as a second opinion on {@link StructuralComparator}. */
+  static boolean spoonEqualsAgrees(CtCompilationUnit left, CtCompilationUnit right) {
     List<CtType<?>> leftTypes = left.getDeclaredTypes();
     List<CtType<?>> rightTypes = right.getDeclaredTypes();
     if (leftTypes.size() != rightTypes.size()) {
