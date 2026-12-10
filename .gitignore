@@ -1,0 +1,17 @@
+# Build output (the adapter expects target/reu-verifier.jar; build it with ./mvnw package)
+target/
+
+# Python
+__pycache__/
+*.pyc
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# jqwik property-test database (local shrinking history)
+.jqwik-database

@@ -1,0 +1,16 @@
+package reu.verifier.runner;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import reu.verifier.stage0.ExactTextStage;
+import reu.verifier.stage1.AlphaRenamingStage;
+
+class StageDiscoveryTest {
+
+  @Test
+  void productionRegistersExactlyStage0ThenStage1() {
+    assertThat(StageRunner.discover().stageIds())
+        .containsExactly(ExactTextStage.ID, AlphaRenamingStage.ID);
+  }
+}

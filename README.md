@@ -1,10 +1,107 @@
-# reu-refactoring
+# reu-refactoring: semantic-equivalence verifier
 
-# Program Specification
+Checks whether a refactored Java method behaves like the original. The verifier is **sound**: it
+answers `EQUIVALENT` only with a proof, and `INCONCLUSIVE` otherwise. It never claims
+non-equivalence; that is the job of differential testing. See
+[docs/soundness.md](docs/soundness.md) for the argument behind each stage.
 
-## Input
-Program can be run by running "python main.py file1.java file2.java (timeout in seconds)"
+## Interface used by the pipeline
 
-## Output
-Program prints out 0 if time ran out and couldn't prove equivalence, 1 if equivalence was proven.
+```python
+from main import checkEquivalence
 
+result, reason = checkEquivalence(original_file, refactored_file, timeout_seconds)
+# result: "EQUIVALENT" or "INCONCLUSIVE"   (no other value is ever returned)
+# reason: short explanation, ends with the verifier version and git commit
+```
+
+`main.py` is the only Python file and contains no verification logic. It runs the Java verifier
+(`target/reu-verifier.jar`) and translates its JSON report. Every failure (no Java, no jar, crash,
+timeout, unreadable output) comes back as `("INCONCLUSIVE", reason)`; it never raises.
+
+From the command line, as before:
+
+```bash
+python main.py Original.java Refactored.java 60
+```
+
+Optional environment variables: `REU_VERIFIER_JAR` (path to the jar), `REU_VERIFIER_JAVA`
+(java executable; default `$JAVA_HOME/bin/java`, else `java` on `PATH`).
+
+## Build
+
+Requires JDK 17+ and Python 3. Maven is provided by the wrapper.
+
+```bash
+./mvnw -q package -DskipTests      # builds target/reu-verifier.jar
+./mvnw verify                      # builds and runs every test, including end-to-end
+```
+
+As a submodule of the pipeline, build the jar once inside `modules/verification_module/`.
+
+### Static checks (run by every build)
+
+- **Formatting:** Spotless with google-java-format 1.35.0 on `src/main/java` and `src/test/java`.
+  `./mvnw compile` fails on a violation without changing files; fix with `./mvnw spotless:apply`.
+  Corpus fixtures under `src/test/resources` are never formatted.
+- **Checker Framework 4.5.0** on `src/main/java`: Nullness, Index, Resource Leak and Optional
+  checkers. Any error fails the build. `.mvn/jvm.config` holds the JDK module exports that the
+  Checker Framework and google-java-format need.
+
+## Stages
+
+| Order | Stage | Proves | Needs |
+|---|---|---|---|
+| 0 | `stage0/exact-text` | Source texts identical (line terminators normalized) | text only |
+| 10 | `stage1/alpha-renaming` | Equal up to formatting, comments, and consistent renaming of parameters and local variables | Spoon, loaded only when the stage runs |
+
+Planned: further stage-1 rules, stage 2 (bounded checking, e.g. JBMC), stage 3 (full verification).
+
+### Architecture
+
+```
+main.py ──► java -jar reu-verifier.jar ──► StageRunner ──► Stage 0, Stage 1, ... (ServiceLoader)
+            (one JSON line on stdout)       one Deadline,
+                                            ordering, fail-closed
+```
+
+- `reu.verifier.api`: the plug-in contract shared by all stages: `Stage`, `VerificationRequest`
+  (file paths and source text only, no parsed model), `StageResult` (`Proved` or `Inconclusive`
+  with a `ReasonCode`), `Deadline`.
+- `reu.verifier.runner.StageRunner`: runs stages by `order()` under one deadline, stops at the
+  first proof. A stage that throws, returns null or overruns the deadline yields an inconclusive
+  attempt.
+- `reu.verifier.cli`: command-line entry point and the JSON report (`schemaVersion` 1).
+
+### Adding a stage
+
+1. Implement `reu.verifier.api.Stage` (public class, no-argument constructor, unique `id()` and
+   `order()`).
+2. Add its class name to `src/main/resources/META-INF/services/reu.verifier.api.Stage`.
+3. Add corpus cases (below) and the stage's soundness argument to `docs/soundness.md`.
+
+The runner, CLI and `main.py` do not change. `PluggableStageTest` and `PluggableStageIT` check this
+with a fake stage 2.
+
+## Tests
+
+| Kind | Where | Run by |
+|---|---|---|
+| Unit tests | `src/test/java/**/*Test.java` | `./mvnw test` |
+| Labeled corpus | `src/test/resources/corpus/` via `CorpusTest` | `./mvnw test` |
+| Property tests (jqwik) | `MetamorphicPropertiesTest` | `./mvnw test` |
+| End-to-end: jar, Python adapter, submodule layout, plug-in | `src/test/java/reu/verifier/e2e/*IT.java` | `./mvnw verify` |
+
+Run only the soundness tests with `./mvnw test -Dgroups=soundness`.
+
+### Corpus
+
+Each case is a directory `src/test/resources/corpus/<label>/<name>/` with `Original.java`,
+`Refactored.java` and `expected.properties`. Adding a directory adds a test.
+
+- `equivalent/`: must be proved, by the stage named in `provedBy`.
+- `non-equivalent/`: must **never** be proved. Each case has a `Witness.java`
+  (`public static Object run()`), which the tests compile and run against both versions to confirm
+  the behavior really differs.
+- `out-of-scope/`: equivalent, but outside what the stages handle yet; must be inconclusive with
+  the expected reason (e.g. `stage1/alpha-renaming=UNSUPPORTED_CONSTRUCT`).
