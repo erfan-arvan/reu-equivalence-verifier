@@ -196,6 +196,46 @@ covers only returns and exceptions; corpus case `consolidate-conditional-body-co
 shows the normal case is wrong), or `if` statements with another `else`
 (`consolidate-conditional-outer-else`).
 
+## Stage 1: Consolidate Duplicate Conditional Fragments
+
+The stage moves statements that both branches of an `if` share out of it, in each program, until
+no rewrite applies (each time at the first place in source order), then compares the results like
+the other Stage 1 rules (`NormalFormCheck`). It claims a proof only if it moved at least one
+statement (`ConsolidateFragments`). In both rewrites the two copies of the moved statement `P` must
+be structurally equal, `P` must not be a local declaration (its scope would change), and the `if`
+must have an `else` and no label.
+
+**Postfix.** `if (e) { Q1; P } else { Q2; P }` becomes `if (e) { Q1 } else { Q2 } P`. This is the
+model `ConsolidateDuplicateConditionalFragments/ExtractPostfix` (closed automatically), which has
+no side condition.
+
+| Concern | How the stage handles it |
+|---|---|
+| `Q1` or `Q2` completes abruptly | Then `P` is not reached in either program (JLS 14.2, 14.9). This is a direct argument, so it does not depend on what the model's abstract statements may do. A `break` that targets the `if` itself would reach `P` only after the move, so labelled `if` statements are excluded (corpus case `consolidate-fragments-labelled-break`). |
+| Names in `P` | `P` must not mention a name declared in either branch. After the move it would bind to a field or another variable (corpus case `consolidate-fragments-postfix-declaration-captures-field` shows the related declaration case). |
+
+**Prefix.** `if (e) { P; Q1 } else { P; Q2 }` becomes `P; if (e) { Q1 } else { Q2 }`. The model
+`ExtractPrefixCorrect` (closed automatically) requires that `e` and `P` write nothing the other reads
+or writes, that at most one of them completes abruptly, and that `P` writes nothing observed
+afterwards. The stage uses a stronger condition on `e` in place of the last one, and argues
+directly:
+
+| Condition | How the stage establishes it |
+|---|---|
+| `e` has no effect and cannot throw | `e` is local and writes nothing (`LocalEffects`): literals, primitive locals and parameters, and operators other than `/`, `%` and `instanceof`, with no call, field, array, cast or assignment. |
+| `P` does not change `e` | `P` assigns, increments and declares none of the names `e` reads. Locals are written only through their names, since lambdas and local classes are excluded. |
+| Result | `e` has the same value before and after `P`, and evaluating it can neither be seen nor fail, so moving it past `P` is unobservable. Whether `P` completes normally or abruptly, both programs then do the same. |
+
+Corpus cases `consolidate-fragments-prefix-past-effectful-condition` and
+`consolidate-fragments-prefix-writes-condition-variable` show why both conditions are needed.
+
+**External calls.** Each path through the `if` runs `P` once before and after the move, in the
+same position relative to the other calls, so the sequence of external calls is unchanged.
+
+The rule does not move fragments out of an `if` without `else` (corpus case
+`consolidate-fragments-no-else`), out of `switch` statements or `try` blocks, or past conditions
+that call methods or read fields.
+
 ## Trusted base
 
 - The JDT compiler embedded in Spoon (parsing and name resolution).

@@ -3,3 +3,4 @@ reu.verifier.stage1.AlphaRenamingStage
 reu.verifier.stage1.InlineTempStage
 reu.verifier.stage1.SlideStatementsStage
 reu.verifier.stage1.ConsolidateConditionalStage
+reu.verifier.stage1.ConsolidateFragmentsStage

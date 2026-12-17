@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import reu.verifier.stage0.ExactTextStage;
 import reu.verifier.stage1.AlphaRenamingStage;
 import reu.verifier.stage1.ConsolidateConditionalStage;
+import reu.verifier.stage1.ConsolidateFragmentsStage;
 import reu.verifier.stage1.InlineTempStage;
 import reu.verifier.stage1.SlideStatementsStage;
 
@@ -19,6 +20,7 @@ class StageDiscoveryTest {
             AlphaRenamingStage.ID,
             InlineTempStage.ID,
             SlideStatementsStage.ID,
-            ConsolidateConditionalStage.ID);
+            ConsolidateConditionalStage.ID,
+            ConsolidateFragmentsStage.ID);
   }
 }
