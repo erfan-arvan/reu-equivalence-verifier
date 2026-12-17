@@ -166,6 +166,36 @@ The rule does not move statements that touch fields, arrays or the heap past eac
 assignments to existing locals past arbitrary statements; those need effect analysis beyond what
 is syntactically certain.
 
+## Stage 1: Consolidate Conditional Expression
+
+The stage merges conditions that guard the same statement, in each program, until no rewrite
+applies (each time at the first place in source order), then compares the results like the other
+Stage 1 rules (`NormalFormCheck`). It claims a proof only if it merged at least one condition.
+`a && b && c` parses as `(a && b) && c`, and merging outermost first produces the same shape, so
+chains in either program meet (`ConsolidateConditional`).
+
+**Proved models.** `ConsolidateConditionalExpression/Correct` (both closed automatically):
+
+| Rewrite | Model | How the stage establishes the model's conditions |
+|---|---|---|
+| `if (a) { if (b) S }` to `if (a && b) S` | `ANDs`: no condition; `a`, `b` and `S` are arbitrary | Neither `if` has an `else` or a label, and the inner `if` is the only statement of the outer then-branch. |
+| `if (a) S; if (b) S;` to `if (a \|\| b) S` | `ORs`: `S` always completes by a return or an exception | The two `if` statements are adjacent in one block, have no `else` or label, and their bodies are structurally equal. `S` is a `return` or `throw`, or a block whose last statement is one, with no `break`, `continue` or `yield` inside. Such a block cannot complete normally (JLS 14.22) or by any other jump. |
+| `if (a) S else if (b) S` to `if (a \|\| b) S` | `ORs`, after one JLS step | The same conditions on `S`; the inner `if` has no `else`. Because `S` always returns or throws, `if (a) S else T` behaves like `if (a) S; T` (JLS 14.9.2), which is the sequential case. |
+
+**Conditions outside the model.**
+
+- *Evaluation order.* `&&` and `||` evaluate their right operand only when needed, left to right
+  (JLS 15.23, 15.24), which is the order of the original tests. The non-short-circuit `|` and `&`
+  are never produced (corpus case `consolidate-conditional-non-short-circuit`), and the operands
+  keep their order (`consolidate-conditional-swapped-conditions`).
+- *Types.* Conditions are `boolean` or `Boolean` in both programs and unboxed at the same point.
+- *Labels.* A labelled `if` is not merged, since a `break` to its label would change meaning.
+
+The rule does not merge bodies that can complete normally or by `break` or `continue` (the model
+covers only returns and exceptions; corpus case `consolidate-conditional-body-completes-normally`
+shows the normal case is wrong), or `if` statements with another `else`
+(`consolidate-conditional-outer-else`).
+
 ## Trusted base
 
 - The JDT compiler embedded in Spoon (parsing and name resolution).

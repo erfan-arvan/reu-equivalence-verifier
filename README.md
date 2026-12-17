@@ -56,6 +56,7 @@ As a submodule of the pipeline, build the jar once inside `modules/verification_
 | 10 | `stage1/alpha-renaming` | Equal up to formatting, comments, and consistent renaming of parameters and local variables | Spoon, loaded only when the stage runs |
 | 15 | `stage1/inline-temp` | Equal after inlining single-use `int` temporaries in either program (Inline Temp / Extract Variable), under the conditions of the KeY-proved model; see `docs/soundness.md` | Spoon, loaded only when the stage runs |
 | 16 | `stage1/slide-statements` | Equal after putting the statements of every block into a canonical order, moving a statement only past statements it is independent of (Slide Statements, in either program); see `docs/soundness.md` | Spoon, loaded only when the stage runs |
+| 17 | `stage1/consolidate-conditional` | Equal after merging conditions that guard the same statement: nested `if`s into `&&`, and sequential or else-if guards whose body always returns or throws into `\|\|` (Consolidate Conditional Expression, in either program); see `docs/soundness.md` | Spoon, loaded only when the stage runs |
 
 Planned: further stage-1 rules, stage 2 (bounded checking, e.g. JBMC), stage 3 (full verification).
 
