@@ -74,6 +74,11 @@ because a field read and a variable read are different node types.
 - Every compiler error is rejected except "dependency not on the class path" errors. Under those,
   unresolved names are kept as written in both programs and must still match.
 - A bare method is wrapped in a synthetic class, and is never compared with a full class.
+- The wrapper has no supertype, so "method must override a supertype method" is also accepted, only
+  for a method declared directly in the wrapper (an `@Override` on a snippet's method). The
+  annotation has no run-time effect and stays in the model, where annotations are compared like
+  any other part of the program. In a full file, or in a type nested in a snippet, the error is
+  still rejected.
 
 ## Stage 1: Inline Temp
 
