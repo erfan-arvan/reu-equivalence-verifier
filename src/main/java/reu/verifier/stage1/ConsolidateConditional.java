@@ -105,75 +105,112 @@ final class ConsolidateConditional {
   }
 
   private static boolean mergeFirst(CtCompilationUnit unit) {
+    List<RewriteStep> steps = allSteps(unit);
+    if (steps.isEmpty()) {
+      return false;
+    }
+    steps.get(0).apply();
+    return true;
+  }
+
+  /** Every applicable merge, in source order; per {@code if}: nested, else-if, sequential. */
+  private static List<RewriteStep> allSteps(CtCompilationUnit unit) {
     // A compilation unit's declared types are a derived property, which Spoon's scanner does not
     // descend into; scan each type.
     List<CtIf> ifs = new ArrayList<>();
     for (CtType<?> type : unit.getDeclaredTypes()) {
       ifs.addAll(type.getElements(new TypeFilter<>(CtIf.class)));
     }
+    List<RewriteStep> steps = new ArrayList<>();
     for (CtIf statement : ifs) {
-      if (mergeNested(statement) || mergeElseIf(statement) || mergeWithNext(statement)) {
-        return true;
+      for (RewriteStep step :
+          new RewriteStep[] {nested(statement), elseIf(statement), withNext(statement)}) {
+        if (step != null) {
+          steps.add(step);
+        }
       }
     }
-    return false;
+    return steps;
   }
 
+  /** The rule for the combined search: one step per applicable merge. */
+  static final RewriteRule REWRITE_RULE =
+      new RewriteRule() {
+        @Override
+        public String id() {
+          return "consolidate-conditional";
+        }
+
+        @Override
+        public List<RewriteStep> steps(CtCompilationUnit unit) {
+          return allSteps(unit);
+        }
+      };
+
   /** {@code if (a) { if (b) S }} to {@code if (a && b) S}. */
-  private static boolean mergeNested(CtIf outer) {
+  private static @Nullable RewriteStep nested(CtIf outer) {
     if (!isPlainIf(outer)) {
-      return false;
+      return null;
     }
     CtStatement only = onlyStatement(outer.getThenStatement());
     if (!(only instanceof CtIf inner) || !isPlainIf(inner)) {
-      return false;
+      return null;
     }
     CtStatement body = inner.getThenStatement();
     if (body == null) {
-      return false;
+      return null;
     }
-    outer.setCondition(combine(outer, BinaryOperatorKind.AND, inner.getCondition()));
-    outer.setThenStatement(body.clone());
-    return true;
+    return new RewriteStep(
+        "merge nested if" + Positions.at(outer) + " with &&",
+        () -> {
+          outer.setCondition(combine(outer, BinaryOperatorKind.AND, inner.getCondition()));
+          outer.setThenStatement(body.clone());
+        });
   }
 
   /** {@code if (a) S else if (b) S} to {@code if (a || b) S}, if S always returns or throws. */
-  private static boolean mergeElseIf(CtIf outer) {
+  private static @Nullable RewriteStep elseIf(CtIf outer) {
     CtStatement elseStatement = outer.getElseStatement();
     if (outer.getLabel() != null || elseStatement == null) {
-      return false;
+      return null;
     }
     CtStatement only = onlyStatement(elseStatement);
     if (!(only instanceof CtIf inner) || !isPlainIf(inner)) {
-      return false;
+      return null;
     }
     if (!sameAbruptBody(outer.getThenStatement(), inner.getThenStatement())) {
-      return false;
+      return null;
     }
-    outer.setCondition(combine(outer, BinaryOperatorKind.OR, inner.getCondition()));
-    elseStatement.delete();
-    return true;
+    return new RewriteStep(
+        "merge else-if" + Positions.at(outer) + " with ||",
+        () -> {
+          outer.setCondition(combine(outer, BinaryOperatorKind.OR, inner.getCondition()));
+          elseStatement.delete();
+        });
   }
 
   /** {@code if (a) S; if (b) S;} to {@code if (a || b) S}, if S always returns or throws. */
-  private static boolean mergeWithNext(CtIf first) {
+  private static @Nullable RewriteStep withNext(CtIf first) {
     if (!isPlainIf(first) || !(first.getParent() instanceof CtBlock<?> block)) {
-      return false;
+      return null;
     }
     List<CtStatement> statements = block.getStatements();
     int index = indexOf(statements, first);
     if (index < 0 || index + 1 >= statements.size()) {
-      return false;
+      return null;
     }
     if (!(statements.get(index + 1) instanceof CtIf second) || !isPlainIf(second)) {
-      return false;
+      return null;
     }
     if (!sameAbruptBody(first.getThenStatement(), second.getThenStatement())) {
-      return false;
+      return null;
     }
-    first.setCondition(combine(first, BinaryOperatorKind.OR, second.getCondition()));
-    second.delete();
-    return true;
+    return new RewriteStep(
+        "merge sequential if" + Positions.at(first) + " with ||",
+        () -> {
+          first.setCondition(combine(first, BinaryOperatorKind.OR, second.getCondition()));
+          second.delete();
+        });
   }
 
   /** An {@code if} with a condition and a then-branch, no {@code else} and no label. */

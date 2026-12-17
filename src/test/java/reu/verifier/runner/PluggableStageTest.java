@@ -12,6 +12,7 @@ import reu.verifier.api.Deadline;
 import reu.verifier.api.VerificationRequest;
 import reu.verifier.stage0.ExactTextStage;
 import reu.verifier.stage1.AlphaRenamingStage;
+import reu.verifier.stage1.CombinedStage;
 import reu.verifier.stage1.ConsolidateConditionalStage;
 import reu.verifier.stage1.ConsolidateFragmentsStage;
 import reu.verifier.stage1.InlineTempStage;
@@ -47,6 +48,7 @@ class PluggableStageTest {
               SlideStatementsStage.ID,
               ConsolidateConditionalStage.ID,
               ConsolidateFragmentsStage.ID,
+              CombinedStage.ID,
               FakeStage2.ID);
     }
   }
@@ -69,6 +71,7 @@ class PluggableStageTest {
               org.assertj.core.groups.Tuple.tuple(SlideStatementsStage.ID, "NO_MATCH"),
               org.assertj.core.groups.Tuple.tuple(ConsolidateConditionalStage.ID, "NO_MATCH"),
               org.assertj.core.groups.Tuple.tuple(ConsolidateFragmentsStage.ID, "NO_MATCH"),
+              org.assertj.core.groups.Tuple.tuple(CombinedStage.ID, "NO_MATCH"),
               org.assertj.core.groups.Tuple.tuple(FakeStage2.ID, "PROVED"));
     }
   }

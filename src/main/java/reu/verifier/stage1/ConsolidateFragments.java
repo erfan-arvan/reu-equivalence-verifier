@@ -110,78 +110,123 @@ final class ConsolidateFragments {
       ifs.addAll(type.getElements(new TypeFilter<>(CtIf.class)));
     }
     for (CtIf statement : ifs) {
-      if (extractPostfix(statement) || extractPrefix(statement)) {
+      RewriteStep step = postfix(statement);
+      if (step == null) {
+        step = prefix(statement);
+      }
+      if (step != null) {
+        step.apply();
         return true;
       }
     }
     return false;
   }
 
+  /** Every applicable move, in source order; per {@code if}: postfix, then prefix. */
+  private static List<RewriteStep> allSteps(CtCompilationUnit unit) {
+    List<CtIf> ifs = new ArrayList<>();
+    for (CtType<?> type : unit.getDeclaredTypes()) {
+      ifs.addAll(type.getElements(new TypeFilter<>(CtIf.class)));
+    }
+    List<RewriteStep> steps = new ArrayList<>();
+    for (CtIf statement : ifs) {
+      RewriteStep postfix = postfix(statement);
+      if (postfix != null) {
+        steps.add(postfix);
+      }
+      RewriteStep prefix = prefix(statement);
+      if (prefix != null) {
+        steps.add(prefix);
+      }
+    }
+    return steps;
+  }
+
+  /** The rule for the combined search: one step per applicable move. */
+  static final RewriteRule REWRITE_RULE =
+      new RewriteRule() {
+        @Override
+        public String id() {
+          return "consolidate-fragments";
+        }
+
+        @Override
+        public List<RewriteStep> steps(CtCompilationUnit unit) {
+          return allSteps(unit);
+        }
+      };
+
   /** {@code if (e) { Q1; P } else { Q2; P }} to {@code if (e) { Q1 } else { Q2 } P}. */
-  private static boolean extractPostfix(CtIf statement) {
+  private static @Nullable RewriteStep postfix(CtIf statement) {
     CtBlock<?> thenBlock = branch(statement.getThenStatement());
     CtBlock<?> elseBlock = branch(statement.getElseStatement());
     if (statement.getLabel() != null
         || thenBlock == null
         || elseBlock == null
         || !(statement.getParent() instanceof CtBlock<?>)) {
-      return false;
+      return null;
     }
     List<CtStatement> thenStatements = thenBlock.getStatements();
     List<CtStatement> elseStatements = elseBlock.getStatements();
     if (thenStatements.isEmpty() || elseStatements.isEmpty()) {
-      return false;
+      return null;
     }
     CtStatement thenLast = thenStatements.get(thenStatements.size() - 1);
     CtStatement elseLast = elseStatements.get(elseStatements.size() - 1);
     if (!isMovable(thenLast, elseLast)) {
-      return false;
+      return null;
     }
     Set<String> mentioned = LocalEffects.mentionedNames(thenLast);
     for (CtBlock<?> block : List.of(thenBlock, elseBlock)) {
       for (CtStatement other : block.getStatements()) {
         if (other != thenLast && other != elseLast && declaresAnyOf(other, mentioned)) {
-          return false;
+          return null;
         }
       }
     }
-    CtStatement moved = thenLast.clone();
-    thenLast.delete();
-    elseLast.delete();
-    statement.insertAfter(moved);
-    return true;
+    return new RewriteStep(
+        "move the common last statement out of the if" + Positions.at(statement),
+        () -> {
+          CtStatement moved = thenLast.clone();
+          thenLast.delete();
+          elseLast.delete();
+          statement.insertAfter(moved);
+        });
   }
 
   /** {@code if (e) { P; Q1 } else { P; Q2 }} to {@code P; if (e) { Q1 } else { Q2 }}. */
-  private static boolean extractPrefix(CtIf statement) {
+  private static @Nullable RewriteStep prefix(CtIf statement) {
     CtBlock<?> thenBlock = branch(statement.getThenStatement());
     CtBlock<?> elseBlock = branch(statement.getElseStatement());
     if (statement.getLabel() != null
         || thenBlock == null
         || elseBlock == null
         || !(statement.getParent() instanceof CtBlock<?>)) {
-      return false;
+      return null;
     }
     List<CtStatement> thenStatements = thenBlock.getStatements();
     List<CtStatement> elseStatements = elseBlock.getStatements();
     if (thenStatements.isEmpty() || elseStatements.isEmpty()) {
-      return false;
+      return null;
     }
     CtStatement thenFirst = thenStatements.get(0);
     CtStatement elseFirst = elseStatements.get(0);
     if (!isMovable(thenFirst, elseFirst)) {
-      return false;
+      return null;
     }
     Set<String> conditionReads = LocalEffects.readsOfPureExpression(statement.getCondition());
     if (conditionReads == null
         || !LocalEffects.disjoint(conditionReads, LocalEffects.writtenNames(thenFirst))) {
-      return false;
+      return null;
     }
-    CtStatement moved = thenFirst.clone();
-    thenFirst.delete();
-    elseFirst.delete();
-    statement.insertBefore(moved);
-    return true;
+    return new RewriteStep(
+        "move the common first statement out of the if" + Positions.at(statement),
+        () -> {
+          CtStatement moved = thenFirst.clone();
+          thenFirst.delete();
+          elseFirst.delete();
+          statement.insertBefore(moved);
+        });
   }
 
   /** The two copies are structurally equal and the statement declares no local of its own. */

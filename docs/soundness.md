@@ -236,8 +236,47 @@ The rule does not move fragments out of an `if` without `else` (corpus case
 `consolidate-fragments-no-else`), out of `switch` statements or `try` blocks, or past conditions
 that call methods or read fields.
 
+## Stage 1: combined
+
+The stage looks for steps of the Stage 1 rules that turn P and Q into the same program, up to
+alpha-renaming (`CombinedSearch`). Each step applies one rule at one place in one program. If P
+becomes R by steps p1..pm and Q becomes R by steps q1..qn, every step preserves behavior, and
+equal programs behave alike, then P ≡ R ≡ Q. Soundness therefore needs exactly the same three
+things as the single-rule stages:
+
+1. *Every step preserves behavior on the program it is applied to.* Each rule's steps are the
+   rewrites of its single-rule stage, with the same checks (sections above). The search calls a
+   rule only on the current program: a program is never copied, but rebuilt by parsing its source
+   again and replaying its steps, so every check, including name resolution, runs on a freshly
+   built model of the current program, never on facts remembered from an earlier version. Each
+   rule's own checks keep every reference bound to the same declaration across its step (Inline
+   Temp: no capture by the next statement's declaration; Slide Statements: a declaration never
+   moves past a statement that mentions its name; Consolidate Duplicate Conditional Fragments: the
+   moved statement declares nothing and mentions no name declared in a branch; Consolidate
+   Conditional Expression moves no statement across a declaration). Corpus case
+   `combined-declaration-captures-field` checks that a chain does not get around this.
+2. *The comparison does not equate different programs.* The end programs are alpha-renamed and
+   compared with the same comparator and second opinion as the other Stage 1 rules.
+3. *The certificate is what was checked.* Before reporting a proof, the stage replays the
+   certificate from the two source texts (`Certificate.check`): each step is looked up again in the
+   list of steps its rule offers on the rebuilt program, which re-runs all of the rule's checks,
+   and must have the recorded description. Replay confirms the recorded sequence; it uses the
+   same rule implementations, so it does not show that they are correct (see trusted
+   assumptions).
+
+The search strategy affects only which pairs are proved, never soundness. No unique normal form is
+claimed: the rules are not shown to be confluent, so two equivalent programs may normalize
+differently, which is why the search also starts from the original programs. Normalization stops
+at a repeated program or a step limit, and the search at the goal, an empty queue, a depth or
+state limit, or the shared deadline; reaching a limit gives `INCONCLUSIVE`. A pair that needs no
+step is left to the earlier stages.
+
 ## Trusted base
 
 - The JDT compiler embedded in Spoon (parsing and name resolution).
+- The Stage 1 rule implementations faithfully implement the transformations whose models KeY
+  closed, and check every condition the sections above list. This is assumed, not proved: the
+  proofs are about the abstract models, and the tests and witnessed corpus cases only sample the
+  implementations.
 - Spoon's model construction.
 - The JVM and the Java standard library.

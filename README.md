@@ -58,6 +58,28 @@ As a submodule of the pipeline, build the jar once inside `modules/verification_
 | 16 | `stage1/slide-statements` | Equal after putting the statements of every block into a canonical order, moving a statement only past statements it is independent of (Slide Statements, in either program); see `docs/soundness.md` | Spoon, loaded only when the stage runs |
 | 17 | `stage1/consolidate-conditional` | Equal after merging conditions that guard the same statement: nested `if`s into `&&`, and sequential or else-if guards whose body always returns or throws into `\|\|` (Consolidate Conditional Expression, in either program); see `docs/soundness.md` | Spoon, loaded only when the stage runs |
 | 18 | `stage1/consolidate-fragments` | Equal after moving statements that both branches of an `if` end with to after it, or start with to before it when the condition is a pure local expression (Consolidate Duplicate Conditional Fragments, in either program); see `docs/soundness.md` | Spoon, loaded only when the stage runs |
+| 19 | `stage1/combined` | Equal (up to alpha-renaming) after any sequence of steps of the Stage 1 rules, applied to either program: normalization, then a bounded best-first search; the proof is a replayed certificate; see `docs/soundness.md` and "Combined stage" below | Spoon, loaded only when the stage runs |
+
+### Combined stage
+
+`stage1/combined` composes the Stage 1 rules (`RewriteRules`). Each rule offers its applicable
+steps one at a time (`RewriteRule`); a new transformation is added by implementing that interface
+and registering it, with no change to the search. The stage first normalizes both programs, then
+searches from both the original and the normalized programs for a common program, and replays the
+certificate it finds before reporting a proof.
+
+For experiments, the search can be configured with Java system properties (for example in
+`JAVA_TOOL_OPTIONS`); every variant uses the same limits unless they are set explicitly:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `reu.combined.normalize` | `true` | Start from normalized programs as well as the originals |
+| `reu.combined.search` | `true` | Search after normalization (`false`: normalization only) |
+| `reu.combined.guided` | `true` | Rank states by cost plus the difference between the two programs (`false`: by cost only) |
+| `reu.combined.twoSided` | `true` | Rewrite both programs (`false`: only the original) |
+| `reu.combined.maxDepth` | `8` | Maximum number of steps on both sides together |
+| `reu.combined.maxStates` | `200` | Maximum number of states expanded |
+| `reu.combined.maxNormalizingSteps` | `100` | Maximum number of normalizing steps per program |
 
 Planned: further stage-1 rules, stage 2 (bounded checking, e.g. JBMC), stage 3 (full verification).
 

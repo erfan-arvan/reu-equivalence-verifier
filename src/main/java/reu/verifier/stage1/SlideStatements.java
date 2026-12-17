@@ -116,6 +116,74 @@ final class SlideStatements {
     return changed;
   }
 
+  private static List<CtBlock<?>> blocks(CtCompilationUnit unit) {
+    // A compilation unit's declared types are a derived property, which Spoon's scanner does not
+    // descend into; scan each type.
+    List<CtBlock<?>> blocks = new ArrayList<>();
+    for (CtType<?> type : unit.getDeclaredTypes()) {
+      blocks.addAll(type.getElements(new TypeFilter<>(CtBlock.class)));
+    }
+    return blocks;
+  }
+
+  /**
+   * The rule for the combined search. A single step swaps two adjacent independent statements,
+   * which has no direction; the normalizing step puts one whole block into canonical order (a
+   * sequence of such swaps).
+   */
+  static final RewriteRule REWRITE_RULE =
+      new RewriteRule() {
+        @Override
+        public String id() {
+          return "slide-statements";
+        }
+
+        @Override
+        public List<RewriteStep> steps(CtCompilationUnit unit) {
+          List<RewriteStep> steps = new ArrayList<>();
+          for (CtBlock<?> block : blocks(unit)) {
+            List<CtStatement> statements = block.getStatements();
+            for (int i = 0; i + 1 < statements.size(); i++) {
+              int at = i;
+              CtStatement first = statements.get(i);
+              CtStatement second = statements.get(i + 1);
+              if (independent(Node.of(first), Node.of(second))) {
+                steps.add(
+                    new RewriteStep(
+                        "swap statements " + i + " and " + (i + 1) + Positions.at(first),
+                        () -> {
+                          List<CtStatement> swapped = new ArrayList<>(block.getStatements());
+                          swapped.set(at, second);
+                          swapped.set(at + 1, first);
+                          block.setStatements(swapped);
+                        }));
+              }
+            }
+          }
+          return steps;
+        }
+
+        @Override
+        public List<RewriteStep> normalizingSteps(CtCompilationUnit unit) {
+          List<RewriteStep> steps = new ArrayList<>();
+          for (CtBlock<?> block : blocks(unit)) {
+            List<CtStatement> order = canonicalOrder(block);
+            if (order != null) {
+              steps.add(
+                  new RewriteStep(
+                      "put the block" + Positions.at(block) + " in canonical order",
+                      () -> block.setStatements(order)));
+            }
+          }
+          return steps;
+        }
+
+        @Override
+        public boolean hasSeparateNormalizingSteps() {
+          return true;
+        }
+      };
+
   /** One statement of a block, with what the independence check needs. */
   private record Node(
       CtStatement statement,
@@ -135,9 +203,19 @@ final class SlideStatements {
   }
 
   private static boolean canonicalize(CtBlock<?> block) {
+    List<CtStatement> order = canonicalOrder(block);
+    if (order == null) {
+      return false;
+    }
+    block.setStatements(order);
+    return true;
+  }
+
+  /** The block's statements in canonical order, or null if that is their current order. */
+  private static @Nullable List<CtStatement> canonicalOrder(CtBlock<?> block) {
     List<CtStatement> statements = new ArrayList<>(block.getStatements());
     if (statements.size() < 2) {
-      return false;
+      return null;
     }
     List<Node> nodes = new ArrayList<>();
     for (CtStatement statement : statements) {
@@ -174,11 +252,7 @@ final class SlideStatements {
       placed.add(chosen);
       order.add(chosen.statement());
     }
-    if (order.equals(statements)) {
-      return false;
-    }
-    block.setStatements(order);
-    return true;
+    return order.equals(statements) ? null : order;
   }
 
   /** True if the two statements may be swapped when adjacent (see the class comment). */

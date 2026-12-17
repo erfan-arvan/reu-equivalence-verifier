@@ -112,25 +112,55 @@ final class InlineTemp {
   }
 
   private static @Nullable Step firstStep(CtCompilationUnit unit) {
+    List<Step> all = allSteps(unit);
+    return all.isEmpty() ? null : all.get(0);
+  }
+
+  /** Every eligible temporary, in source order (blocks in scan order, then statements). */
+  private static List<Step> allSteps(CtCompilationUnit unit) {
     // A compilation unit's declared types are a derived property, which Spoon's scanner does not
     // descend into; scan each type.
     List<CtBlock<?>> blocks = new ArrayList<>();
     for (CtType<?> type : unit.getDeclaredTypes()) {
       blocks.addAll(type.getElements(new TypeFilter<>(CtBlock.class)));
     }
+    List<Step> steps = new ArrayList<>();
     for (CtBlock<?> block : blocks) {
       List<CtStatement> statements = block.getStatements();
       for (int i = 0; i + 1 < statements.size(); i++) {
         if (statements.get(i) instanceof CtLocalVariable<?> declaration) {
           Step step = stepFor(block, declaration, statements.get(i + 1));
           if (step != null) {
-            return step;
+            steps.add(step);
           }
         }
       }
     }
-    return null;
+    return steps;
   }
+
+  /** The rule for the combined search: one step per eligible temporary. */
+  static final RewriteRule REWRITE_RULE =
+      new RewriteRule() {
+        @Override
+        public String id() {
+          return "inline-temp";
+        }
+
+        @Override
+        public List<RewriteStep> steps(CtCompilationUnit unit) {
+          List<RewriteStep> steps = new ArrayList<>();
+          for (Step step : allSteps(unit)) {
+            steps.add(
+                new RewriteStep(
+                    "inline "
+                        + step.declaration().getSimpleName()
+                        + Positions.at(step.declaration()),
+                    step::apply));
+          }
+          return steps;
+        }
+      };
 
   /** The step for {@code declaration} if every condition holds, else {@code null}. */
   private static @Nullable Step stepFor(
