@@ -126,6 +126,46 @@ The step is not used for types other than `int` (the model's type), for conditio
 conditional-hole models are open), or for temporaries whose single use is not in the next
 statement (the `S` part of the model, which needs effect analysis of arbitrary statements).
 
+## Stage 1: Slide Statements
+
+The stage puts the statements of every block of each program into one canonical order, then
+compares the results like the other Stage 1 rules (`NormalFormCheck`). It claims a proof only if
+the order of at least one block changed. A statement moves only past statements it is independent
+of (`SlideStatements`); the order is the topological order of the dependence graph that always
+takes the available statement with the smallest printed form (comments removed). Every
+topological order of that graph is reachable from the original order by swapping adjacent
+independent statements, so the rewrite is a sequence of single swaps. Two orders that differ by
+such swaps have the same graph and get the same canonical order.
+
+**Proved model.** Each swap `A; B` to `B; A` is an instance of the KeY/REFINITY model
+`SlideStatements/Correct` (closed automatically, `slideStatements.aer`). How each condition of
+the model is established:
+
+| Model condition | How the stage establishes it |
+|---|---|
+| A writes nothing B reads or writes, and B writes nothing A reads | Case 1: both statements are *local* (`LocalEffects`): declarations, assignments, compound assignments and increments over literals and locals or parameters of explicitly declared primitive type, with no field, array, call, creation or cast. Their read and write sets are exact sets of names, and they must not overlap (a declaration counts as a write of its name). Case 2: one is a local declaration whose initializer writes nothing; the other statement is arbitrary but does not mention the declared name and assigns, increments or declares none of the names the initializer reads. A local is written only through its name, since lambdas and local classes are excluded. |
+| At most one of A and B completes abruptly | Local code cannot throw: it has no `/`, `%`, `instanceof`, cast, unboxing, null check, array access or call, and it contains no jump. |
+| If one completes abruptly, the other writes nothing observed afterwards | Case 1: neither completes abruptly. Case 2: the only write is the declared variable, which is in scope only in the rest of the block; no `catch` or `finally` block can read it (corpus case `slide-statements-assignment-past-throwing-store` shows why an assignment to an existing local is not allowed). |
+
+**Conditions outside the model.**
+
+- *Names keep their meaning.* Variables are compared by name. Inside one method body, outside
+  lambdas and local classes, a local cannot shadow another local or a parameter, so a name in two
+  statements of one block means one variable. A declaration does not move past a statement that
+  mentions its name, which would let it capture a field (corpus case
+  `slide-statements-declaration-captures-field`).
+- *Arithmetic.* Local code is evaluated with the same operand values in both orders, so Java's
+  wrap-around arithmetic gives the same results; the model's mathematical integers do not matter.
+- *External calls are unchanged.* A statement that moves past another is local and calls
+  nothing, so the sequence of calls is the same.
+
+Jumps (`return`, `throw`, `break`, `continue`, `yield`) and explicit constructor calls never
+move, and nothing moves past them.
+
+The rule does not move statements that touch fields, arrays or the heap past each other, or
+assignments to existing locals past arbitrary statements; those need effect analysis beyond what
+is syntactically certain.
+
 ## Trusted base
 
 - The JDT compiler embedded in Spoon (parsing and name resolution).
