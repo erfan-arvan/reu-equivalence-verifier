@@ -7,25 +7,32 @@ import spoon.reflect.code.CtAssignment;
 import spoon.reflect.code.CtBinaryOperator;
 import spoon.reflect.code.CtCatchVariable;
 import spoon.reflect.code.CtConditional;
+import spoon.reflect.code.CtConstructorCall;
 import spoon.reflect.code.CtExpression;
 import spoon.reflect.code.CtFieldAccess;
 import spoon.reflect.code.CtFieldRead;
 import spoon.reflect.code.CtInvocation;
 import spoon.reflect.code.CtLiteral;
 import spoon.reflect.code.CtLocalVariable;
+import spoon.reflect.code.CtNewArray;
+import spoon.reflect.code.CtNewClass;
 import spoon.reflect.code.CtThisAccess;
 import spoon.reflect.code.CtTypeAccess;
 import spoon.reflect.code.CtUnaryOperator;
 import spoon.reflect.code.CtVariableAccess;
 import spoon.reflect.code.CtVariableRead;
 import spoon.reflect.code.UnaryOperatorKind;
+import spoon.reflect.declaration.CtElement;
 import spoon.reflect.declaration.CtExecutable;
 import spoon.reflect.declaration.CtField;
 import spoon.reflect.declaration.CtMethod;
 import spoon.reflect.declaration.CtParameter;
 import spoon.reflect.declaration.CtType;
 import spoon.reflect.declaration.CtVariable;
+import spoon.reflect.reference.CtIntersectionTypeReference;
 import spoon.reflect.reference.CtTypeReference;
+import spoon.reflect.reference.CtWildcardReference;
+import spoon.reflect.visitor.filter.TypeFilter;
 
 /**
  * The static type of an expression, where it is certain without a class path.
@@ -52,7 +59,9 @@ import spoon.reflect.reference.CtTypeReference;
  *       type cannot change when the rest of the program becomes visible.
  * </ul>
  *
- * <p>Only primitive types are answered; type names are the primitive keywords.
+ * <p>{@link #of} and {@link #localType} answer only primitive types; type names are the primitive
+ * keywords. {@link #exact} and {@link #declared} also answer reference types, for a smaller grammar
+ * (see there); a reference type is named by Spoon's printed form of its reference.
  */
 final class CertainTypes {
 
@@ -100,6 +109,112 @@ final class CertainTypes {
       return invocation(invocation);
     }
     return null;
+  }
+
+  /**
+   * The certain static type of {@code expression}, primitive or reference, or {@code null}.
+   *
+   * <p>Primitive types are those of {@link #of}. A reference type is answered only where the
+   * expression fixes it by itself, so that it is not a poly expression (JLS 15.2) and does not
+   * depend on unseen code:
+   *
+   * <ul>
+   *   <li>a string literal: {@code java.lang.String};
+   *   <li>a read of a local variable or parameter of the same executable, declared with an explicit
+   *       type ({@link #declared}): the read has the declared type (after capture conversion, which
+   *       is the identity for the types {@code declared} accepts);
+   *   <li>{@code new C<A>(...)} with explicit type arguments (not {@code <>}) and no class body:
+   *       the type is the class type written (JLS 15.9.1);
+   *   <li>an array creation, including an array initializer: the array type.
+   * </ul>
+   *
+   * <p>Everything else is unknown, in particular calls, field reads, conditionals and casts of
+   * reference type, the {@code null} literal (its type is the null type) and diamond creations.
+   */
+  static @Nullable String exact(CtExpression<?> expression) {
+    String primitive = of(expression);
+    if (primitive != null) {
+      return primitive;
+    }
+    if (!expression.getTypeCasts().isEmpty()) {
+      return null;
+    }
+    if (expression instanceof CtLiteral<?> literal) {
+      return literal.getValue() instanceof String ? "java.lang.String" : null;
+    }
+    if (expression instanceof CtVariableRead<?> read && !(read instanceof CtFieldRead<?>)) {
+      CtVariable<?> declaration = read.getVariable().getDeclaration();
+      if (declaration == null || !sameExecutable(declaration, expression)) {
+        return null;
+      }
+      return declared(declaration);
+    }
+    if (expression instanceof CtConstructorCall<?> creation
+        && !(expression instanceof CtNewClass<?>)) {
+      CtTypeReference<?> type = creation.getType();
+      if (type == null || isDiamond(type)) {
+        return null;
+      }
+      return referenceName(type);
+    }
+    if (expression instanceof CtNewArray<?> array) {
+      CtTypeReference<?> type = array.getType();
+      return type == null ? null : referenceName(type);
+    }
+    return null;
+  }
+
+  /**
+   * The type a local variable or parameter is declared with, primitive or reference, if it is
+   * written explicitly (not {@code var}, not varargs, not a catch parameter) and contains no
+   * wildcard or intersection; otherwise {@code null}. Wildcards are excluded so that reads of the
+   * variable involve no capture conversion.
+   */
+  static @Nullable String declared(@Nullable CtVariable<?> declaration) {
+    CtTypeReference<?> type;
+    if (declaration instanceof CtLocalVariable<?> local && !local.isInferred()) {
+      type = local.getType();
+    } else if (declaration instanceof CtParameter<?> parameter && !parameter.isVarArgs()) {
+      type = parameter.getType();
+    } else {
+      return null;
+    }
+    if (type == null) {
+      return null;
+    }
+    String primitive = primitive(type);
+    if (primitive != null) {
+      return primitive;
+    }
+    return type.isPrimitive() ? null : referenceName(type);
+  }
+
+  /** True if {@code a} and {@code b} belong to the same method, constructor or initializer. */
+  static boolean sameExecutable(CtElement a, CtElement b) {
+    CtElement left = a instanceof CtExecutable<?> ? a : a.getParent(CtExecutable.class);
+    CtElement right = b instanceof CtExecutable<?> ? b : b.getParent(CtExecutable.class);
+    return left != null && left == right;
+  }
+
+  /** The printed name of a reference type, or {@code null} if it has a wildcard or intersection. */
+  private static @Nullable String referenceName(CtTypeReference<?> type) {
+    if (type instanceof CtWildcardReference
+        || type instanceof CtIntersectionTypeReference<?>
+        || !type.getElements(new TypeFilter<>(CtWildcardReference.class)).isEmpty()
+        || !type.getElements(new TypeFilter<>(CtIntersectionTypeReference.class)).isEmpty()) {
+      return null;
+    }
+    return type.toString();
+  }
+
+  /** {@code new C<>(...)}: Spoon marks the inferred type arguments implicit. */
+  private static boolean isDiamond(CtTypeReference<?> type) {
+    for (CtTypeReference<?> argument : type.getActualTypeArguments()) {
+      if (argument.isImplicit()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The declared type of a local variable or parameter, if explicit and primitive. */

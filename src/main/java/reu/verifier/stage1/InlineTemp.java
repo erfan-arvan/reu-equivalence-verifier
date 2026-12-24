@@ -14,7 +14,6 @@ import spoon.reflect.code.CtAssignment;
 import spoon.reflect.code.CtBinaryOperator;
 import spoon.reflect.code.CtBlock;
 import spoon.reflect.code.CtConditional;
-import spoon.reflect.code.CtConstructorCall;
 import spoon.reflect.code.CtExpression;
 import spoon.reflect.code.CtFieldAccess;
 import spoon.reflect.code.CtFieldWrite;
@@ -22,7 +21,6 @@ import spoon.reflect.code.CtIf;
 import spoon.reflect.code.CtInvocation;
 import spoon.reflect.code.CtLiteral;
 import spoon.reflect.code.CtLocalVariable;
-import spoon.reflect.code.CtNewArray;
 import spoon.reflect.code.CtOperatorAssignment;
 import spoon.reflect.code.CtReturn;
 import spoon.reflect.code.CtStatement;
@@ -36,7 +34,6 @@ import spoon.reflect.code.CtVariableWrite;
 import spoon.reflect.code.UnaryOperatorKind;
 import spoon.reflect.declaration.CtCompilationUnit;
 import spoon.reflect.declaration.CtElement;
-import spoon.reflect.declaration.CtField;
 import spoon.reflect.declaration.CtParameter;
 import spoon.reflect.declaration.CtType;
 import spoon.reflect.declaration.CtVariable;
@@ -47,7 +44,7 @@ import spoon.reflect.reference.CtReference;
 import spoon.reflect.visitor.filter.TypeFilter;
 
 /**
- * The Inline Temp normalizer: {@code int x = e; U[x];} becomes {@code U[e];}.
+ * The Inline Temp normalizer: {@code T x = e; U[x];} becomes {@code U[e];}.
  *
  * <p>Each step is an instance of the KeY/REFINITY model {@code M-main}, case {@code W2}, of the
  * Inline Temp proof package ({@code key-refinity-reproduction/2-inline-temp}). There, {@code x = e;
@@ -69,14 +66,15 @@ import spoon.reflect.visitor.filter.TypeFilter;
  *       nor write it, and it is dead afterwards. {@code h} is the hole itself.
  * </ul>
  *
- * <p>The model treats {@code e} as an abstract {@code int} expression; the source-level side
- * conditions outside the model are also checked here. {@code x} is declared {@code int} and {@code
- * e} certainly has type {@code int} ({@link CertainTypes}), so no conversion is added or removed.
- * The constancy of the hole is unchanged: either {@code x} is {@code final} (so {@code x} is a
- * constant variable exactly when {@code e} is a constant expression), or {@code e} is certainly not
- * a constant expression. Moving {@code e} into the next statement of the same block cannot change
- * what its names refer to, except through a variable declared by that statement, so that case
- * requires {@code e} not to mention the declared name.
+ * <p>The model declares {@code x}, {@code h} and {@code e} as {@code int}, but only evaluates,
+ * stores and copies the value, so it holds for any type whose values are stored unchanged. The
+ * source-level conditions outside the model are checked here. Types are handled by {@link
+ * Substitution#preservesTyping}: {@code x} is declared with an explicit type, {@code e} certainly
+ * has exactly that type, primitive or reference ({@link CertainTypes#exact}), so no conversion is
+ * added or removed and the use sees the same static type; {@code float} and {@code double} are
+ * excluded; and the constancy of the hole is unchanged. Moving {@code e} into the next statement of
+ * the same block cannot change what its names refer to, except through a variable declared by that
+ * statement, so that case requires {@code e} not to mention the declared name.
  *
  * <p>Because {@code Mid} makes no calls and {@code e} runs exactly once in both programs, the
  * sequence of external calls is also unchanged, which the KeY model does not observe by itself.
@@ -167,9 +165,7 @@ final class InlineTemp {
       CtBlock<?> block, CtLocalVariable<?> declaration, CtStatement next) {
     CtExpression<?> e = declaration.getDefaultExpression();
     if (e == null
-        || declaration.isInferred()
-        || !"int".equals(CertainTypes.localType(declaration))
-        || !"int".equals(CertainTypes.of(e))
+        || !Substitution.preservesTyping(declaration, e)
         || !declaration.getAnnotations().isEmpty()
         || declaration.getLabel() != null
         || next.getLabel() != null) {
@@ -180,10 +176,6 @@ final class InlineTemp {
         return null;
       }
     }
-    if (!declaration.hasModifier(ModifierKind.FINAL) && !definitelyNotConstant(e)) {
-      return null;
-    }
-
     CtVariableRead<?> use = singleUse(block, declaration);
     if (use == null || !use.getTypeCasts().isEmpty()) {
       return null;
@@ -413,36 +405,6 @@ final class InlineTemp {
             || unary.getKind() == UnaryOperatorKind.COMPL
             || unary.getKind() == UnaryOperatorKind.NOT)) {
       return isInert(unary.getOperand(), writtenByE, true);
-    }
-    return false;
-  }
-
-  /**
-   * True if {@code e} cannot be a constant expression (JLS 15.29): it contains a call, an
-   * assignment, an increment, an array access, an instance or array creation, or a read of a local,
-   * parameter or field that is not declared {@code final} (only final variables can be constant).
-   */
-  static boolean definitelyNotConstant(CtExpression<?> e) {
-    for (CtElement element : e.getElements(new TypeFilter<>(CtElement.class))) {
-      if (element instanceof CtInvocation<?>
-          || element instanceof CtConstructorCall<?>
-          || element instanceof CtNewArray<?>
-          || element instanceof CtAssignment<?, ?>
-          || element instanceof CtArrayRead<?>
-          || (element instanceof CtUnaryOperator<?> unary
-              && isIncrementOrDecrement(unary.getKind()))) {
-        return true;
-      }
-      if (element instanceof CtVariableRead<?> read) {
-        CtVariable<?> variable = read.getVariable().getDeclaration();
-        if (variable == null && read instanceof CtFieldAccess<?> field) {
-          CtField<?> declaration = field.getVariable().getFieldDeclaration();
-          variable = declaration;
-        }
-        if (variable != null && !variable.hasModifier(ModifierKind.FINAL)) {
-          return true;
-        }
-      }
     }
     return false;
   }

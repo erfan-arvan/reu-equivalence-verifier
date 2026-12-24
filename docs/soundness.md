@@ -86,7 +86,7 @@ The stage normalizes each program on its own by inlining temporaries, then compa
 with the same comparator and second opinion as alpha-renaming. If N(P) = N(Q), then
 P ≡ N(P) = N(Q) ≡ Q. Normalizing both programs covers both directions: a temporary in P proves
 Inline Temp, one in Q proves Extract Variable. The stage claims a proof only if it inlined at least
-one temporary. Each step rewrites `int x = e; U[x];` to `U[e];` and is taken only under the
+one temporary. Each step rewrites `T x = e; U[x];` to `U[e];` and is taken only under the
 conditions below (`InlineTemp`).
 
 **Proved model.** Each step is an instance of `M-main`, case `W2`, of the KeY/REFINITY Inline Temp
@@ -103,23 +103,42 @@ condition of the model is established:
 | `x` is not read or written by `e`, `Mid` or `Upost`, and is dead afterwards | `x` has exactly one reference in its block, a read, and it is the hole. A same-named reference that cannot be resolved stops the step. |
 | `h` is fresh | `h` is the hole's value, not a source variable. |
 
-**Conditions outside the model.** The model treats `e` as an abstract `int` expression. At the
-source level:
+**Types.** The model declares `x`, `h` and `e` as `int`, but it never computes with the value:
+it evaluates `e`, stores the value in `x` and copies it to `h`. The proof therefore uses no
+property of `int` and holds for every type whose values are stored and copied unchanged. The
+step is used for any type, primitive or reference, under the three conditions of
+`Substitution.preservesTyping`, which any rule that replaces a variable by an expression can use:
 
-- *No conversion is added or removed.* `x` is declared `int` (not `var`) and `e` certainly has
-  type `int`. Spoon's own type is not used for this, because in noclasspath mode it is guessed
-  from the context (`int t = unknown();` reports `int`, though the method may return `Integer`).
-  `CertainTypes` answers only for primitive literals, explicitly typed primitive locals and
-  parameters, primitive fields and fixed-arity, non-generic methods declared in the class that
-  contains the access (called through `this` with parameter types exactly the certain argument
-  types, so they win overload resolution against any unseen overload), and operators over these.
-  With identical types, overload resolution, boxing and string conversion at the use are
-  unchanged. Overflow is irrelevant, since the step introduces no arithmetic.
+- *No conversion is added or removed.* `x` is declared with an explicit type (not `var`) and `e`
+  certainly has exactly that type, so assignment conversion in `T x = e;` is the identity (no
+  widening, narrowing, boxing or unboxing). Spoon's own type is not used for this, because in
+  noclasspath mode it is guessed from the context (`int t = unknown();` reports `int`, though the
+  method may return `Integer`). `CertainTypes.exact` answers for primitives as before (primitive
+  literals, explicitly typed primitive locals and parameters, primitive fields and fixed-arity,
+  non-generic methods declared in the class that contains the access, called through `this` with
+  parameter types exactly the certain argument types, and operators over these), and for
+  reference types only where the expression fixes its type by itself: string literals, reads of
+  explicitly typed locals and parameters of the same method, `new C<A>(...)` with explicit type
+  arguments and no class body, and array creations. Calls and field reads of reference type, the
+  `null` literal, diamond creations (inferred from the target), reference conditionals (poly
+  expressions), casts and types with wildcards are not answered, so the step is not taken.
+- *The use sees the same static type.* Overload resolution, field and static member selection,
+  numeric promotion, boxing, string conversion and type inference at the use depend only on the
+  static type of the hole, which is the same. Type names are compared as written in the same
+  method, where a name always denotes the same type, because local classes are excluded
+  (corpus case `inline-temp-reference-widening-changes-overload`: `Object o = s;` is not inlined).
+- *`float` and `double` are excluded.* Before Java 17, an expression that is not FP-strict may
+  keep an intermediate result with an extended exponent, which storing it in a variable rounds
+  (value set conversion), so the inlined expression could produce a different result.
+- Overflow is irrelevant, since the step introduces no arithmetic.
 - *Constant folding is unchanged.* Either `x` is `final` (then `x` is a constant variable exactly
   when `e` is a constant expression), or `e` contains something that is never constant: a call,
   an assignment, an increment, an array access, a creation, or a read of a non-final variable.
   Otherwise inlining `int t = 1;` into `("a" + t) == "a1"` would make it a compile-time constant
   and change the result (corpus case `inline-temp-string-constant-folding`).
+
+**Other conditions outside the model.**
+
 - *Names keep their meaning.* `e` moves into the next statement of the same block, where every
   name means the same unless the statement declares it. If the statement is a local declaration,
   `e` must not mention its name.
@@ -127,9 +146,11 @@ source level:
   observation model also observes external calls: `Mid` makes no calls and `e` runs exactly once
   in both programs, so the sequence of calls is the same.
 
-The step is not used for types other than `int` (the model's type), for conditional uses (the
-conditional-hole models are open), or for temporaries whose single use is not in the next
-statement (the `S` part of the model, which needs effect analysis of arbitrary statements).
+The step is not used for `float` and `double`, for temporaries whose type or initializer type is
+not certain, for conditional uses (the conditional-hole models are open), or for temporaries whose
+single use is not in the next statement (the `S` part of the model, which needs effect analysis
+of arbitrary statements). The type generalization is an argument about the model, not a new KeY
+run: re-running `M-main` and `W2` with `x`, `h` and `e` of another type would machine-check it.
 
 ## Stage 1: Slide Statements
 
