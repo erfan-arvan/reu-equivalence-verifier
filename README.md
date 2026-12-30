@@ -64,9 +64,13 @@ As a submodule of the pipeline, build the jar once inside `modules/verification_
 
 `stage1/combined` composes the Stage 1 rules (`RewriteRules`). Each rule offers its applicable
 steps one at a time (`RewriteRule`); a new transformation is added by implementing that interface
-and registering it, with no change to the search. The stage first normalizes both programs, then
-searches from both the original and the normalized programs for a common program, and replays the
-certificate it finds before reporting a proof.
+and registering it, with no change to the search. The stage first normalizes both programs, under
+a few rule orders, then searches from both the original and the normalized programs for a common
+program, and replays the certificate it finds before reporting a proof. Every program reached on
+either side, during normalization or the search, is recorded in a table for that side (keyed by
+its printed form after alpha-renaming), so the two sides meet as soon as each has reached a common
+program, not only when two end results or the two programs of one search state are equal. A
+meeting is only a candidate until its certificate replays.
 
 For experiments, the search can be configured with Java system properties (for example in
 `JAVA_TOOL_OPTIONS`); every variant uses the same limits unless they are set explicitly:
@@ -77,9 +81,12 @@ For experiments, the search can be configured with Java system properties (for e
 | `reu.combined.search` | `true` | Search after normalization (`false`: normalization only) |
 | `reu.combined.guided` | `true` | Rank states by cost plus the difference between the two programs (`false`: by cost only) |
 | `reu.combined.twoSided` | `true` | Rewrite both programs (`false`: only the original) |
-| `reu.combined.maxDepth` | `8` | Maximum number of steps on both sides together |
+| `reu.combined.maxDepth` | `8` | Maximum number of steps on both sides together in one search state |
 | `reu.combined.maxStates` | `200` | Maximum number of states expanded |
 | `reu.combined.maxNormalizingSteps` | `100` | Maximum number of normalizing steps per program |
+| `reu.combined.intermediates` | `true` | Use every program normalization passes, not only the end, as a start and possible meeting point |
+| `reu.combined.tables` | `true` | Match programs across different states: a program reached on one side meets the same program reached anywhere on the other (`false`: only within one state) |
+| `reu.combined.orders` | `3` | Number of rule orders normalization tries (rotations of the registry order; `1`: registry order only) |
 
 Planned: further stage-1 rules, stage 2 (bounded checking, e.g. JBMC), stage 3 (full verification).
 

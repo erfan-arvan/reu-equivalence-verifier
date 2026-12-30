@@ -158,7 +158,11 @@ The stage puts the statements of every block of each program into one canonical 
 compares the results like the other Stage 1 rules (`NormalFormCheck`). It claims a proof only if
 the order of at least one block changed. A statement moves only past statements it is independent
 of (`SlideStatements`); the order is the topological order of the dependence graph that always
-takes the available statement with the smallest printed form (comments removed). Every
+takes the available statement with the smallest sort key: its printed form (comments removed)
+with parameters named by position and other locals by order of first occurrence in the
+statement, then the printed form with the real names to break ties. So the order does not depend
+on the names of locals, and programs equal up to renaming are sorted alike, unless two statements
+differ only in their names. The key only chooses among valid orders. Every
 topological order of that graph is reachable from the original order by swapping adjacent
 independent statements, so the rewrite is a sequence of single swaps. Two orders that differ by
 such swaps have the same graph and get the same canonical order.
@@ -292,7 +296,14 @@ things as the single-rule stages:
 
 The search strategy affects only which pairs are proved, never soundness. No unique normal form is
 claimed: the rules are not shown to be confluent, so two equivalent programs may normalize
-differently, which is why the search also starts from the original programs. Normalization stops
+differently, which is why the search also starts from the original programs, and normalization is
+run under several rule orders (rotations of the registry order). Every program a side passes,
+during normalization or the search, is recorded in a table for that side, keyed by its printed form
+after alpha-renaming, and a key present on both sides is a meeting. This only proposes candidates:
+a key is a string, and two different programs could in principle print alike, so every meeting is
+accepted only after its certificate passes the replay and comparison of item 3, exactly like a
+goal found within one search state. The tables, intermediate programs and rule orders add
+candidates; they never weaken that check. Normalization stops
 at a repeated program or a step limit, and the search at the goal, an empty queue, a depth or
 state limit, or the shared deadline; reaching a limit gives `INCONCLUSIVE`. A pair that needs no
 step is left to the earlier stages.

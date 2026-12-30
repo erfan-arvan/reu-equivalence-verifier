@@ -2,8 +2,10 @@ package reu.verifier.stage1;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import reu.verifier.api.Deadline;
@@ -13,10 +15,17 @@ import reu.verifier.api.VerificationRequest;
 import spoon.reflect.code.CtBlock;
 import spoon.reflect.code.CtCFlowBreak;
 import spoon.reflect.code.CtInvocation;
+import spoon.reflect.code.CtLocalVariable;
 import spoon.reflect.code.CtStatement;
 import spoon.reflect.declaration.CtCompilationUnit;
 import spoon.reflect.declaration.CtElement;
+import spoon.reflect.declaration.CtExecutable;
+import spoon.reflect.declaration.CtParameter;
 import spoon.reflect.declaration.CtType;
+import spoon.reflect.reference.CtCatchVariableReference;
+import spoon.reflect.reference.CtLocalVariableReference;
+import spoon.reflect.reference.CtParameterReference;
+import spoon.reflect.reference.CtVariableReference;
 import spoon.reflect.visitor.filter.TypeFilter;
 
 /**
@@ -46,11 +55,12 @@ import spoon.reflect.visitor.filter.TypeFilter;
  *
  * <p>The canonical order is the topological order of the dependence graph (an edge from each
  * statement to every later statement it is not independent of) that always takes the available
- * statement with the smallest printed form. Every topological order of that graph is reachable from
- * the original order by swapping adjacent independent statements, so the rewrite preserves
- * behavior; and two orders that differ by such swaps have the same graph, so they get the same
- * canonical order. The sequence of external calls is unchanged, since a statement that moves past
- * another never calls.
+ * statement with the smallest sort key: its printed form with parameters named by position and
+ * other locals by order of occurrence, so that the choice does not depend on their names. Every
+ * topological order of that graph is reachable from the original order by swapping adjacent
+ * independent statements, so the rewrite preserves behavior; and two orders that differ by such
+ * swaps have the same graph, so they get the same canonical order. The sequence of external calls
+ * is unchanged, since a statement that moves past another never calls.
  */
 final class SlideStatements {
 
@@ -296,12 +306,57 @@ final class SlideStatements {
         && LocalEffects.disjoint(declaration.reads(), other.written());
   }
 
-  /** The statement's printed form without comments, which do not affect behavior. */
+  /**
+   * The statement's sort key: its printed form without comments, which do not affect behavior, with
+   * parameters named by their position ({@code p0}, {@code p1}, ...) and the other locals in order
+   * of first occurrence in the statement ({@code v0}, {@code v1}, ...), followed by its printed
+   * form with the real names, which only breaks ties. So the canonical order does not depend on the
+   * names of locals unless two statements differ in nothing else, and two programs equal up to
+   * renaming are sorted the same way in every other case. These names do not change when statements
+   * move. Any order this key picks is valid; the key only chooses which.
+   */
   private static String printedKey(CtStatement statement) {
     CtStatement copy = statement.clone();
-    for (CtElement element : copy.getElements(new TypeFilter<>(CtElement.class))) {
+    List<CtElement> originals = statement.getElements(new TypeFilter<>(CtElement.class));
+    List<CtElement> copies = copy.getElements(new TypeFilter<>(CtElement.class));
+    if (originals.size() != copies.size()) {
+      throw new IllegalStateException("a clone has a different shape");
+    }
+    for (CtElement element : copies) {
       element.setComments(new ArrayList<>());
     }
-    return copy.toString();
+    String named = copy.toString();
+    Map<String, String> renamed = new HashMap<>();
+    for (int i = 0; i < copies.size(); i++) {
+      CtElement element = copies.get(i);
+      CtElement original = originals.get(i);
+      if (original instanceof CtParameterReference<?> parameter) {
+        ((CtVariableReference<?>) element).setSimpleName(positional(parameter));
+      } else if (original instanceof CtLocalVariable<?> local) {
+        ((CtLocalVariable<?>) element).setSimpleName(placeholder(renamed, local.getSimpleName()));
+      } else if (original instanceof CtLocalVariableReference<?>
+          || original instanceof CtCatchVariableReference<?>) {
+        CtVariableReference<?> reference = (CtVariableReference<?>) element;
+        reference.setSimpleName(placeholder(renamed, reference.getSimpleName()));
+      }
+    }
+    return copy + "\u0000" + named;
+  }
+
+  /** {@code p} and the parameter's position, or its name if the position is unknown. */
+  private static String positional(CtParameterReference<?> reference) {
+    CtParameter<?> parameter = reference.getDeclaration();
+    CtExecutable<?> executable = parameter == null ? null : parameter.getParent();
+    if (executable != null) {
+      int index = executable.getParameters().indexOf(parameter);
+      if (index >= 0) {
+        return "p" + index;
+      }
+    }
+    return "?" + reference.getSimpleName();
+  }
+
+  private static String placeholder(Map<String, String> renamed, String name) {
+    return renamed.computeIfAbsent(name, n -> "v" + renamed.size());
   }
 }
